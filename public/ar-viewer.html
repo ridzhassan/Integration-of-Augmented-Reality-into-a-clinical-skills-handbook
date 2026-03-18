@@ -1,0 +1,2396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>AR Viewer | Clinical Skills Module</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;600;700&family=Source+Sans+3:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://unpkg.com/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+    <script>
+        // Model configuration - set to 'external' for downloaded models, 'procedural' for generated
+        const modelConfig = {
+            heart: { type: 'external', path: '/models/heart/scene.gltf', scale: 1.5 },
+            lungs: { type: 'external', path: '/models/lungs/scene.gltf', scale: 5.0 },
+            kidney: { type: 'external', path: '/models/kidney/scene.gltf', scale: 0.5},
+            brain: { type: 'external', path: '/models/brain/scene.gltf', scale: 1.5 },
+            syringe: { type: 'procedural' }
+        };
+    </script>
+    <style>
+        :root {
+            --primary: #0d1b2a;
+            --secondary: #1b263b;
+            --accent: #e63946;
+            --accent-light: #ff6b6b;
+            --cream: #f8f5f1;
+            --gold: #d4a574;
+            --teal: #2a9d8f;
+            --text-dark: #1a1a2e;
+            --text-light: #fefae0;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Source Sans 3', sans-serif;
+            background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+            color: var(--text-light);
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        /* Header */
+        .viewer-header {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 1rem 2rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 100;
+            background: linear-gradient(180deg, rgba(13, 27, 42, 0.9) 0%, transparent 100%);
+        }
+
+        .back-link {
+            color: white;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 500;
+            transition: opacity 0.3s;
+            padding: 0.5rem;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .back-link:hover {
+            opacity: 0.8;
+        }
+
+        .back-link:active {
+            opacity: 0.6;
+        }
+
+        .viewer-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.2rem;
+        }
+
+        /* Main 3D Viewer */
+        #viewer-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        #three-canvas {
+            display: block;
+        }
+
+        /* Model Selector */
+        .model-selector {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 1.5rem;
+            background: linear-gradient(0deg, rgba(13, 27, 42, 0.95) 0%, transparent 100%);
+            z-index: 100;
+        }
+
+        .selector-scroll {
+            display: flex;
+            gap: 1rem;
+            overflow-x: auto;
+            padding-bottom: 0.5rem;
+            scrollbar-width: none;
+        }
+
+        .selector-scroll::-webkit-scrollbar {
+            display: none;
+        }
+
+        .model-btn {
+            flex-shrink: 0;
+            padding: 0.8rem 1.5rem;
+            background: rgba(255,255,255,0.1);
+            border: 2px solid rgba(255,255,255,0.2);
+            border-radius: 50px;
+            color: white;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            backdrop-filter: blur(10px);
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+            user-select: none;
+        }
+
+        .model-btn:hover {
+            background: rgba(255,255,255,0.2);
+            border-color: var(--accent);
+        }
+
+        .model-btn:active {
+            transform: scale(0.95);
+            background: rgba(255,255,255,0.3);
+        }
+
+        .model-btn.active {
+            background: linear-gradient(135deg, var(--accent) 0%, var(--accent-light) 100%);
+            border-color: transparent;
+            box-shadow: 0 5px 20px rgba(230, 57, 70, 0.4);
+        }
+
+        .model-btn.active:active {
+            transform: scale(0.95);
+        }
+
+        .model-btn .emoji {
+            font-size: 1.4rem;
+        }
+
+        /* Info Panel */
+        .info-panel {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            width: 320px;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(20px);
+            border-radius: 20px;
+            padding: 1.5rem;
+            border: 1px solid rgba(255,255,255,0.15);
+            z-index: 90;
+            transform: translateX(0);
+            transition: transform 0.3s;
+            max-height: calc(100vh - 100px);
+            overflow-y: auto;
+        }
+
+        .info-panel.hidden {
+            transform: translateX(400px);
+        }
+
+        .info-panel h2 {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.5rem;
+            margin-bottom: 0.5rem;
+            color: white;
+        }
+
+        .info-panel p {
+            font-size: 0.9rem;
+            color: rgba(255,255,255,0.8);
+            line-height: 1.6;
+            margin-bottom: 1rem;
+        }
+
+        .clinical-relevance {
+            background: rgba(42, 157, 143, 0.2);
+            padding: 1rem;
+            border-radius: 12px;
+            margin-bottom: 1rem;
+        }
+
+        .clinical-relevance h4 {
+            color: var(--teal);
+            font-size: 0.85rem;
+            margin-bottom: 0.5rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .clinical-relevance p {
+            font-size: 0.85rem;
+            margin-bottom: 0;
+        }
+
+        .structures-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+        }
+
+        .structure-item {
+            background: rgba(255,255,255,0.1);
+            padding: 0.5rem 0.8rem;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            border: 2px solid transparent;
+        }
+
+        .structure-item:hover {
+            background: var(--accent);
+            transform: scale(1.05);
+        }
+
+        .structure-item.highlighted {
+            background: var(--teal);
+            border-color: white;
+            box-shadow: 0 0 15px rgba(42, 157, 143, 0.6);
+        }
+
+        /* Toggle Info Button */
+        .toggle-info {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            font-size: 1.2rem;
+            cursor: pointer;
+            z-index: 91;
+            display: none;
+            transition: all 0.3s;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+
+        .toggle-info:hover {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .toggle-info:active {
+            transform: scale(0.9);
+            background: rgba(255,255,255,0.3);
+        }
+
+        .toggle-info.visible {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Controls hint */
+        .controls-hint {
+            position: fixed;
+            bottom: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.6);
+            padding: 0.8rem 1.5rem;
+            border-radius: 50px;
+            font-size: 0.85rem;
+            color: rgba(255,255,255,0.8);
+            z-index: 80;
+            display: flex;
+            gap: 1.5rem;
+            backdrop-filter: blur(10px);
+        }
+
+        .hint-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .hint-item span:first-child {
+            font-size: 1.1rem;
+        }
+
+        .mobile-hint {
+            display: none;
+        }
+
+        .desktop-hint {
+            display: flex;
+        }
+
+        @media (max-width: 768px) {
+            .mobile-hint {
+                display: flex;
+            }
+
+            .desktop-hint {
+                display: none;
+            }
+        }
+
+        /* Loading Overlay */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: var(--primary);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            transition: opacity 0.5s;
+        }
+
+        .loading-overlay.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .loading-spinner {
+            width: 60px;
+            height: 60px;
+            border: 4px solid rgba(255,255,255,0.1);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 1.5rem;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.2rem;
+            color: white;
+        }
+
+        /* Rotation controls */
+        .rotation-controls {
+            position: fixed;
+            left: 20px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            z-index: 90;
+        }
+
+        .rotation-btn {
+            width: 50px;
+            height: 50px;
+            border-radius: 12px;
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.2);
+            color: white;
+            font-size: 1.2rem;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+            user-select: none;
+        }
+
+        .rotation-btn:hover {
+            background: rgba(255,255,255,0.2);
+        }
+
+        .rotation-btn:active {
+            transform: scale(0.9);
+            background: rgba(255,255,255,0.3);
+        }
+
+        .rotation-btn.active {
+            background: var(--teal);
+            border-color: var(--teal);
+        }
+
+        .rotation-btn.active:active {
+            transform: scale(0.9);
+        }
+
+        /* Mobile responsiveness */
+        @media (max-width: 768px) {
+            /* Header adjustments */
+            .viewer-header {
+                padding: 0.75rem 1rem;
+            }
+
+            .back-link {
+                font-size: 0.85rem;
+                padding: 0.4rem;
+            }
+
+            .viewer-title {
+                font-size: 1rem;
+            }
+
+            /* Info panel - full width, bottom positioned */
+            .info-panel {
+                width: calc(100% - 2rem);
+                right: 1rem;
+                left: 1rem;
+                top: auto;
+                bottom: 180px;
+                max-height: 50vh;
+                overflow-y: auto;
+                padding: 1.25rem;
+                border-radius: 16px;
+            }
+
+            .info-panel.hidden {
+                transform: translateY(calc(100vh + 100px));
+            }
+
+            .info-panel h2 {
+                font-size: 1.3rem;
+            }
+
+            .info-panel p {
+                font-size: 0.85rem;
+            }
+
+            .structures-grid {
+                grid-template-columns: 1fr;
+                gap: 0.4rem;
+            }
+
+            .structure-item {
+                padding: 0.6rem 1rem;
+                font-size: 0.85rem;
+            }
+
+            /* Toggle info button - always visible on mobile */
+            .toggle-info {
+                display: flex !important;
+                top: 70px;
+                right: 1rem;
+                width: 44px;
+                height: 44px;
+                font-size: 1.1rem;
+            }
+
+            /* Controls hint - simplified for mobile */
+            .controls-hint {
+                bottom: 140px;
+                left: 50%;
+                transform: translateX(-50%);
+                flex-direction: column;
+                gap: 0.5rem;
+                padding: 0.6rem 1rem;
+                font-size: 0.75rem;
+                width: auto;
+                max-width: 90%;
+            }
+
+            .hint-item {
+                font-size: 0.75rem;
+            }
+
+            /* Rotation controls - smaller, better positioned */
+            .rotation-controls {
+                left: 0.75rem;
+                gap: 0.4rem;
+            }
+
+            .rotation-btn {
+                width: 44px;
+                height: 44px;
+                font-size: 1.1rem;
+                border-radius: 10px;
+            }
+
+            /* Model selector - better spacing */
+            .model-selector {
+                padding: 1rem;
+                bottom: 0;
+            }
+
+            .model-btn {
+                padding: 0.7rem 1.2rem;
+                font-size: 0.85rem;
+                min-width: 120px;
+            }
+
+            .model-btn .emoji {
+                font-size: 1.2rem;
+            }
+
+            /* Canvas adjustments */
+            #three-canvas {
+                touch-action: pan-x pan-y pinch-zoom;
+            }
+
+            /* Loading overlay */
+            .loading-text {
+                font-size: 1rem;
+            }
+
+            .loading-spinner {
+                width: 50px;
+                height: 50px;
+            }
+        }
+
+        /* Extra small devices */
+        @media (max-width: 480px) {
+            .viewer-header {
+                padding: 0.6rem 0.75rem;
+            }
+
+            .viewer-title {
+                font-size: 0.9rem;
+            }
+
+            .back-link {
+                font-size: 0.8rem;
+            }
+
+            .info-panel {
+                bottom: 160px;
+                padding: 1rem;
+            }
+
+            .info-panel h2 {
+                font-size: 1.1rem;
+            }
+
+            .controls-hint {
+                bottom: 120px;
+                padding: 0.5rem 0.8rem;
+                font-size: 0.7rem;
+            }
+
+            .model-btn {
+                padding: 0.6rem 1rem;
+                font-size: 0.8rem;
+                min-width: 100px;
+            }
+
+            .rotation-controls {
+                left: 0.5rem;
+            }
+
+            .rotation-btn {
+                width: 40px;
+                height: 40px;
+                font-size: 1rem;
+            }
+
+            .toggle-info {
+                width: 40px;
+                height: 40px;
+                font-size: 1rem;
+            }
+        }
+
+        /* Landscape mobile */
+        @media (max-width: 768px) and (orientation: landscape) {
+            .info-panel {
+                max-height: 60vh;
+                bottom: 140px;
+            }
+
+            .controls-hint {
+                bottom: 110px;
+            }
+
+            .model-selector {
+                padding: 0.75rem;
+            }
+        }
+
+        /* Interactive Tooltip */
+        .interactive-tooltip {
+            position: fixed;
+            background: rgba(13, 27, 42, 0.95);
+            backdrop-filter: blur(10px);
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 16px;
+            border: 2px solid var(--accent);
+            max-width: 300px;
+            z-index: 200;
+            pointer-events: none;
+            opacity: 0;
+            transform: scale(0.8);
+            transition: all 0.3s;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+        }
+
+        .interactive-tooltip.visible {
+            opacity: 1;
+            transform: scale(1);
+            pointer-events: auto;
+        }
+
+        .tooltip-header {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.1rem;
+            margin-bottom: 0.5rem;
+            color: var(--accent-light);
+        }
+
+        .tooltip-content {
+            font-size: 0.85rem;
+            line-height: 1.5;
+            color: rgba(255,255,255,0.9);
+        }
+
+        .tooltip-close {
+            position: absolute;
+            top: 0.5rem;
+            right: 0.5rem;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.2);
+            border: none;
+            color: white;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+        }
+
+        .tooltip-close:hover {
+            background: var(--accent);
+            transform: scale(1.1);
+        }
+
+        /* Hotspot indicators */
+        .hotspot-indicator {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: var(--accent);
+            border: 2px solid white;
+            border-radius: 50%;
+            cursor: pointer;
+            animation: pulse-hotspot 2s ease-in-out infinite;
+            box-shadow: 0 0 20px rgba(230, 57, 70, 0.6);
+            z-index: 50;
+        }
+
+        @keyframes pulse-hotspot {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.3);
+                opacity: 0.7;
+            }
+        }
+
+        .hotspot-indicator:hover {
+            animation: none;
+            transform: scale(1.4);
+            box-shadow: 0 0 30px rgba(230, 57, 70, 0.9);
+        }
+
+        /* Interaction hint */
+        .interaction-hint {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(230, 57, 70, 0.9);
+            color: white;
+            padding: 1.5rem 2.5rem;
+            border-radius: 50px;
+            font-size: 1rem;
+            font-weight: 600;
+            z-index: 150;
+            animation: fadeInOut 3s ease-in-out;
+            pointer-events: none;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+
+        @keyframes fadeInOut {
+            0%, 100% {
+                opacity: 0;
+                transform: translate(-50%, -50%) scale(0.8);
+            }
+            15%, 85% {
+                opacity: 1;
+                transform: translate(-50%, -50%) scale(1);
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="loading-spinner"></div>
+        <p class="loading-text">Loading 3D Model...</p>
+    </div>
+
+    <header class="viewer-header">
+        <a href="index.html" class="back-link">
+            ← Back to Handbook
+        </a>
+        <h1 class="viewer-title">AR Clinical Skills Viewer</h1>
+        <div style="width: 120px;"></div>
+    </header>
+
+    <div id="viewer-container">
+        <canvas id="three-canvas"></canvas>
+    </div>
+
+    <div class="rotation-controls">
+        <button class="rotation-btn active" id="autoRotate" title="Auto Rotate">
+            🔄
+        </button>
+        <button class="rotation-btn" id="resetView" title="Reset View">
+            🎯
+        </button>
+        <button class="rotation-btn" id="zoomIn" title="Zoom In">
+            ➕
+        </button>
+        <button class="rotation-btn" id="zoomOut" title="Zoom Out">
+            ➖
+        </button>
+    </div>
+
+    <div class="info-panel" id="infoPanel">
+        <h2 id="infoTitle">Human Heart</h2>
+        <p id="infoDescription">Loading information...</p>
+        <div class="clinical-relevance">
+            <h4>🩺 Clinical Relevance</h4>
+            <p id="infoClinical">Loading...</p>
+        </div>
+        <h4 style="font-size: 0.9rem; margin-bottom: 0.5rem;">Key Structures:</h4>
+        <div class="structures-grid" id="structuresGrid">
+            <!-- Populated dynamically -->
+        </div>
+    </div>
+
+    <button class="toggle-info" id="toggleInfo">ℹ️</button>
+
+    <div class="controls-hint" id="controlsHint">
+        <div class="hint-item desktop-hint"><span>🖱️</span> Drag to rotate</div>
+        <div class="hint-item desktop-hint"><span>🔍</span> Scroll to zoom</div>
+        <div class="hint-item mobile-hint"><span>👆</span> Touch & drag to rotate</div>
+        <div class="hint-item mobile-hint"><span>🤏</span> Pinch to zoom</div>
+    </div>
+
+    <div class="model-selector">
+        <div class="selector-scroll" id="modelSelector">
+            <!-- Populated dynamically -->
+        </div>
+    </div>
+
+    <!-- Interactive Tooltip -->
+    <div class="interactive-tooltip" id="interactiveTooltip">
+        <button class="tooltip-close" onclick="hideTooltip()">✕</button>
+        <div class="tooltip-header" id="tooltipHeader">Structure Name</div>
+        <div class="tooltip-content" id="tooltipContent">Information about this structure...</div>
+    </div>
+
+    <script>
+        // Model data
+        let modelsData = [];
+        let currentModel = null;
+        let currentModelId = null;
+        let scene, camera, renderer, organMesh;
+        let isAutoRotating = true;
+        let mouseDown = false;
+        let mouseX = 0, mouseY = 0;
+        let targetRotationX = 0, targetRotationY = 0;
+        let rotationX = 0, rotationY = 0;
+        let raycaster, mouse;
+        let interactiveParts = [];
+        let highlightedMesh = null;
+        let currentTooltipStructure = null;
+
+        const organEmojis = {
+            heart: '🫀',
+            lungs: '🫁',
+            kidney: '🫘',
+            brain: '🧠',
+            syringe: '💉'
+        };
+
+        // Detailed structure information for interactive tooltips
+        const structureInfo = {
+            heart: {
+                'Right Atrium': 'Receives deoxygenated blood from the body via the superior and inferior vena cava. Key landmark for central line placement.',
+                'Left Atrium': 'Receives oxygenated blood from the lungs via pulmonary veins. Critical for assessing left heart function.',
+                'Right Ventricle': 'Pumps deoxygenated blood to the lungs. Assessed for right heart failure and pulmonary hypertension.',
+                'Left Ventricle': 'The heart\'s main pumping chamber. Most muscular chamber, pumps oxygenated blood to entire body.',
+                'Aorta': 'Main artery carrying oxygenated blood from the heart to the body. Site for blood pressure measurement.',
+                'Pulmonary Artery': 'Carries deoxygenated blood from right ventricle to lungs. Only artery that carries deoxygenated blood.'
+            },
+            lungs: {
+                'Trachea': 'The windpipe connecting throat to lungs. Site for intubation and airway management.',
+                'Bronchi': 'Main airways branching from trachea to each lung. Right bronchus is wider and shorter.',
+                'Bronchioles': 'Smaller airways distributing air throughout lungs. Affected in asthma and bronchitis.',
+                'Alveoli': 'Tiny air sacs where gas exchange occurs. Essential for oxygen absorption and CO2 removal.',
+                'Pleura': 'Membrane surrounding lungs. Fluid accumulation causes pleural effusion.',
+                'Diaphragm': 'Main muscle of respiration. Contracts during inhalation to expand lung cavity.'
+            },
+            kidney: {
+                'Renal Cortex': 'Outer layer containing filtering units. First sign of kidney damage often appears here.',
+                'Renal Medulla': 'Inner region forming urine concentration gradient. Contains loops of Henle.',
+                'Nephrons': 'Functional units of kidney (1 million per kidney). Filter blood and produce urine.',
+                'Renal Pelvis': 'Funnel-shaped area collecting urine. Stones commonly lodge here causing pain.',
+                'Ureter': 'Tube carrying urine to bladder. Kidney stones travel through here causing renal colic.',
+                'Renal Artery': 'Supplies blood to kidney for filtration. Stenosis can cause secondary hypertension.'
+            },
+            brain: {
+                'Cerebrum': 'Largest part controlling conscious thought, movement, and sensation. Divided into two hemispheres.',
+                'Cerebellum': 'Coordinates movement and balance. Damage causes ataxia and coordination problems.',
+                'Brain Stem': 'Controls vital functions: breathing, heart rate, consciousness. Damage is often fatal.',
+                'Frontal Lobe': 'Controls executive function, personality, and motor control. Damaged in frontal lobe syndrome.',
+                'Temporal Lobe': 'Processes auditory information and memory. Seizures often originate here.',
+                'Occipital Lobe': 'Processes visual information. Damage causes visual field defects.'
+            },
+            syringe: {
+                'Barrel': 'Main cylinder holding medication. Marked with volume graduations for accurate dosing.',
+                'Plunger': 'Creates suction/pressure to draw or inject fluid. Must move smoothly without resistance.',
+                'Needle Hub': 'Colored cap indicating needle gauge. Different colors for different gauges.',
+                'Needle Shaft': 'Hollow metal tube for injection. Gauge determines thickness (smaller number = thicker).',
+                'Bevel': 'Angled tip for smooth penetration. Always insert bevel-up for comfort and success.',
+                'Graduation Marks': 'Volume measurements on barrel. Essential for accurate medication dosing.'
+            }
+        };
+
+        // Initialize Three.js scene
+        function initScene() {
+            scene = new THREE.Scene();
+            
+            // Camera
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 5;
+
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ 
+                canvas: document.getElementById('three-canvas'),
+                antialias: true,
+                alpha: true
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setClearColor(0x0d1b2a, 1);
+
+            // Raycaster for interactive clicks
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+            directionalLight.position.set(5, 5, 5);
+            scene.add(directionalLight);
+
+            const backLight = new THREE.DirectionalLight(0x4a90d9, 0.5);
+            backLight.position.set(-5, -5, -5);
+            scene.add(backLight);
+
+            // Handle resize
+            window.addEventListener('resize', onWindowResize);
+
+            // Mouse/touch controls
+            setupControls();
+
+            animate();
+        }
+
+        function setupControls() {
+            const canvas = renderer.domElement;
+
+            // Mouse events
+            canvas.addEventListener('mousedown', (e) => {
+                mouseDown = true;
+                mouseX = e.clientX;
+                mouseY = e.clientY;
+                isAutoRotating = false;
+                document.getElementById('autoRotate').classList.remove('active');
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                if (mouseDown && organMesh) {
+                    const deltaX = e.clientX - mouseX;
+                    const deltaY = e.clientY - mouseY;
+                    targetRotationY += deltaX * 0.01;
+                    targetRotationX += deltaY * 0.01;
+                    mouseX = e.clientX;
+                    mouseY = e.clientY;
+                }
+            });
+
+            canvas.addEventListener('mouseup', () => { mouseDown = false; });
+            canvas.addEventListener('mouseleave', () => { mouseDown = false; });
+
+            // Touch events with improved mobile support
+            let touchStartDistance = 0;
+            let initialCameraZ = 5;
+
+            canvas.addEventListener('touchstart', (e) => {
+                e.preventDefault(); // Prevent scrolling
+                if (e.touches.length === 1) {
+                    mouseDown = true;
+                    mouseX = e.touches[0].clientX;
+                    mouseY = e.touches[0].clientY;
+                    isAutoRotating = false;
+                    document.getElementById('autoRotate').classList.remove('active');
+                } else if (e.touches.length === 2) {
+                    // Pinch to zoom
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    touchStartDistance = Math.sqrt(dx * dx + dy * dy);
+                    initialCameraZ = camera.position.z;
+                }
+            }, { passive: false });
+
+            canvas.addEventListener('touchmove', (e) => {
+                e.preventDefault(); // Prevent scrolling
+                if (mouseDown && organMesh && e.touches.length === 1) {
+                    const deltaX = e.touches[0].clientX - mouseX;
+                    const deltaY = e.touches[0].clientY - mouseY;
+                    targetRotationY += deltaX * 0.01;
+                    targetRotationX += deltaY * 0.01;
+                    mouseX = e.touches[0].clientX;
+                    mouseY = e.touches[0].clientY;
+                } else if (e.touches.length === 2) {
+                    // Pinch to zoom
+                    const dx = e.touches[0].clientX - e.touches[1].clientX;
+                    const dy = e.touches[0].clientY - e.touches[1].clientY;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    const scale = touchStartDistance / distance;
+                    camera.position.z = initialCameraZ * scale;
+                    camera.position.z = Math.max(2, Math.min(10, camera.position.z));
+                }
+            }, { passive: false });
+
+            canvas.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                if (e.touches.length === 0) {
+                    mouseDown = false;
+                }
+            }, { passive: false });
+
+            // Zoom
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                camera.position.z += e.deltaY * 0.01;
+                camera.position.z = Math.max(2, Math.min(10, camera.position.z));
+            });
+
+            // Control buttons
+            document.getElementById('autoRotate').addEventListener('click', () => {
+                isAutoRotating = !isAutoRotating;
+                document.getElementById('autoRotate').classList.toggle('active', isAutoRotating);
+            });
+
+            document.getElementById('resetView').addEventListener('click', () => {
+                targetRotationX = 0;
+                targetRotationY = 0;
+                camera.position.z = 5;
+            });
+
+            document.getElementById('zoomIn').addEventListener('click', () => {
+                camera.position.z = Math.max(2, camera.position.z - 0.5);
+            });
+
+            document.getElementById('zoomOut').addEventListener('click', () => {
+                camera.position.z = Math.min(10, camera.position.z + 0.5);
+            });
+
+            // Toggle info panel
+            document.getElementById('toggleInfo').addEventListener('click', () => {
+                document.getElementById('infoPanel').classList.toggle('hidden');
+            });
+
+            // Click detection for interactive 3D objects
+            canvas.addEventListener('click', (e) => {
+                if (mouseDown || !organMesh) return; // Ignore if dragging
+
+                // Calculate mouse position in normalized device coordinates
+                const rect = canvas.getBoundingClientRect();
+                mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+                // Cast ray
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObject(organMesh, true);
+
+                if (intersects.length > 0) {
+                    const clickedObject = intersects[0].object;
+                    handleObjectClick(clickedObject, e);
+                }
+            });
+
+            // Hover effect for interactive objects
+            canvas.addEventListener('mousemove', (e) => {
+                if (!organMesh || mouseDown) return;
+
+                const rect = canvas.getBoundingClientRect();
+                mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObject(organMesh, true);
+
+                if (intersects.length > 0) {
+                    canvas.style.cursor = 'pointer';
+                } else {
+                    canvas.style.cursor = 'grab';
+                }
+            });
+        }
+
+        // Handle clicks on 3D objects
+        function handleObjectClick(object, event) {
+            // Get structure name from object
+            const structureName = object.userData.structureName || getStructureNameFromPosition(object);
+            
+            if (structureName && structureInfo[currentModelId] && structureInfo[currentModelId][structureName]) {
+                showTooltip(structureName, event.clientX, event.clientY);
+                highlightStructure(structureName);
+                isAutoRotating = false;
+                document.getElementById('autoRotate').classList.remove('active');
+            }
+        }
+
+        // Get structure name based on object type or position
+        function getStructureNameFromPosition(object) {
+            if (!currentModelId || !modelsData) return null;
+            
+            const modelData = modelsData.find(m => m.id === currentModelId);
+            if (!modelData) return null;
+
+            // Simple heuristic based on object color or position
+            // This is a simplified version - in production, you'd tag objects during creation
+            const structures = modelData.keyStructures;
+            const objectIndex = organMesh.children.indexOf(object);
+            
+            if (objectIndex >= 0 && objectIndex < structures.length) {
+                return structures[objectIndex];
+            }
+            
+            return structures[0]; // Default to first structure
+        }
+
+        // Show interactive tooltip
+        function showTooltip(structureName, x, y) {
+            const tooltip = document.getElementById('interactiveTooltip');
+            const header = document.getElementById('tooltipHeader');
+            const content = document.getElementById('tooltipContent');
+
+            header.textContent = structureName;
+            content.textContent = structureInfo[currentModelId][structureName] || 'Information not available.';
+
+            // Position tooltip
+            tooltip.style.left = Math.min(x + 20, window.innerWidth - 320) + 'px';
+            tooltip.style.top = Math.min(y + 20, window.innerHeight - 200) + 'px';
+            
+            tooltip.classList.add('visible');
+            currentTooltipStructure = structureName;
+        }
+
+        // Hide tooltip
+        function hideTooltip() {
+            document.getElementById('interactiveTooltip').classList.remove('visible');
+            removeHighlight();
+            currentTooltipStructure = null;
+        }
+
+        // Highlight structure
+        function highlightStructure(structureName) {
+            // Remove previous highlight
+            removeHighlight();
+
+            // Highlight in info panel
+            const structureItems = document.querySelectorAll('.structure-item');
+            structureItems.forEach(item => {
+                if (item.textContent === structureName) {
+                    item.classList.add('highlighted');
+                }
+            });
+
+            // Highlight 3D object (visual feedback)
+            if (organMesh) {
+                const glowMaterial = new THREE.MeshBasicMaterial({
+                    color: 0x2a9d8f,
+                    transparent: true,
+                    opacity: 0.3,
+                    side: THREE.DoubleSide
+                });
+
+                // Create highlight effect
+                organMesh.children.forEach((child, index) => {
+                    if (child.userData.structureName === structureName || index === 0) {
+                        child.material.emissive = new THREE.Color(0x2a9d8f);
+                        child.material.emissiveIntensity = 0.3;
+                        highlightedMesh = child;
+                    }
+                });
+            }
+        }
+
+        // Remove highlight
+        function removeHighlight() {
+            document.querySelectorAll('.structure-item').forEach(item => {
+                item.classList.remove('highlighted');
+            });
+
+            if (highlightedMesh && highlightedMesh.material) {
+                highlightedMesh.material.emissive = new THREE.Color(0x000000);
+                highlightedMesh.material.emissiveIntensity = 0;
+                highlightedMesh = null;
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function createOrganGeometry(modelId) {
+            // Check if model should be loaded externally
+            if (modelConfig[modelId] && (modelConfig[modelId].type === 'external' || modelConfig[modelId].type === 'stl')) {
+                return null; // Will be loaded asynchronously
+            }
+
+            // Create procedural 3D models based on organ type
+            let mesh;
+
+            switch(modelId) {
+                case 'heart':
+                    mesh = createHeart();
+                    break;
+                case 'lungs':
+                    mesh = createLungs();
+                    break;
+                case 'kidney':
+                    mesh = createKidney();
+                    break;
+                case 'brain':
+                    mesh = createBrain();
+                    break;
+                case 'syringe':
+                    mesh = createSyringe();
+                    break;
+                default:
+                    const geometry = new THREE.SphereGeometry(1, 32, 32);
+                    const material = new THREE.MeshPhongMaterial({ color: 0xe63946 });
+                    mesh = new THREE.Mesh(geometry, material);
+            }
+
+            return mesh;
+        }
+
+        // Load external STL model
+        function loadSTLModel(modelId, onComplete) {
+            const config = modelConfig[modelId];
+            if (!config || config.type !== 'stl') {
+                onComplete(null);
+                return;
+            }
+
+            const loader = new THREE.STLLoader();
+            loader.load(
+                config.path,
+                (geometry) => {
+                    const material = new THREE.MeshStandardMaterial({ 
+                        color: config.color || 0xe63946,
+                        roughness: 0.7,
+                        metalness: 0.1
+                    });
+                    const model = new THREE.Mesh(geometry, material);
+                    model.scale.set(config.scale, config.scale, config.scale);
+                    
+                    // Center the model
+                    geometry.computeBoundingBox();
+                    const center = new THREE.Vector3();
+                    geometry.boundingBox.getCenter(center);
+                    model.position.sub(center);
+                    
+                    // Tag mesh with structure name
+                    model.userData.structureName = 'Heart Structure';
+                    
+                    onComplete(model);
+                },
+                (progress) => {
+                    if (progress.total > 0) {
+                        const percent = (progress.loaded / progress.total * 100).toFixed(0);
+                        document.querySelector('.loading-text').textContent = `Loading 3D Model... ${percent}%`;
+                    }
+                },
+                (error) => {
+                    console.error('Error loading STL model:', error);
+                    // Fallback to procedural model
+                    onComplete(createHeart());
+                }
+            );
+        }
+
+        // Load external GLTF model
+        function loadExternalModel(modelId, onComplete) {
+            const config = modelConfig[modelId];
+            if (!config || config.type !== 'external') {
+                onComplete(null);
+                return;
+            }
+
+            const loader = new THREE.GLTFLoader();
+            loader.load(
+                config.path,
+                (gltf) => {
+                    const model = gltf.scene;
+                    model.scale.set(config.scale, config.scale, config.scale);
+                    
+                    // Tag all meshes with structure names
+                    model.traverse((child) => {
+                        if (child.isMesh) {
+                            child.userData.structureName = getStructureFromMeshName(child.name, modelId);
+                        }
+                    });
+                    
+                    onComplete(model);
+                },
+                (progress) => {
+                    const percent = (progress.loaded / progress.total * 100).toFixed(0);
+                    document.querySelector('.loading-text').textContent = `Loading 3D Model... ${percent}%`;
+                },
+                (error) => {
+                    console.error('Error loading model:', error);
+                    // Fallback to procedural model
+                    onComplete(createOrganGeometry(modelId));
+                }
+            );
+        }
+
+        // Map mesh names from GLTF to anatomical structures
+        function getStructureFromMeshName(meshName, modelId) {
+            const mappings = {
+                heart: {
+                    'ventricle': 'Left Ventricle',
+                    'atrium': 'Atrium',
+                    'aorta': 'Aorta',
+                    'default': 'Heart Structure'
+                }
+            };
+            
+            const modelMapping = mappings[modelId] || {};
+            for (const key in modelMapping) {
+                if (meshName.toLowerCase().includes(key)) {
+                    return modelMapping[key];
+                }
+            }
+            return modelMapping.default || 'Structure';
+        }
+
+        function createHeart() {
+            const group = new THREE.Group();
+
+            // Create realistic heart shape with proper anatomy
+            // Left Ventricle (main pumping chamber - largest and most muscular)
+            const leftVentricleGeom = new THREE.SphereGeometry(0.6, 32, 32);
+            leftVentricleGeom.scale(0.8, 1.1, 0.7);
+            const leftVentricleMat = new THREE.MeshStandardMaterial({ 
+                color: 0x8B0000,
+                roughness: 0.7,
+                metalness: 0.1
+            });
+            const leftVentricle = new THREE.Mesh(leftVentricleGeom, leftVentricleMat);
+            leftVentricle.position.set(-0.2, -0.3, 0);
+            leftVentricle.userData.structureName = 'Left Ventricle';
+            group.add(leftVentricle);
+
+            // Right Ventricle (smaller, wraps around left)
+            const rightVentricleGeom = new THREE.SphereGeometry(0.55, 32, 32);
+            rightVentricleGeom.scale(0.7, 1.0, 0.6);
+            const rightVentricleMat = new THREE.MeshStandardMaterial({ 
+                color: 0xA52A2A,
+                roughness: 0.7,
+                metalness: 0.1
+            });
+            const rightVentricle = new THREE.Mesh(rightVentricleGeom, rightVentricleMat);
+            rightVentricle.position.set(0.35, -0.25, 0.15);
+            rightVentricle.userData.structureName = 'Right Ventricle';
+            group.add(rightVentricle);
+
+            // Left Atrium (upper left chamber)
+            const leftAtriumGeom = new THREE.SphereGeometry(0.35, 32, 32);
+            leftAtriumGeom.scale(0.9, 0.8, 0.8);
+            const atriumMat = new THREE.MeshStandardMaterial({ 
+                color: 0xB22222,
+                roughness: 0.6,
+                metalness: 0.15
+            });
+            const leftAtrium = new THREE.Mesh(leftAtriumGeom, atriumMat);
+            leftAtrium.position.set(-0.35, 0.5, -0.1);
+            leftAtrium.userData.structureName = 'Left Atrium';
+            group.add(leftAtrium);
+
+            // Right Atrium (upper right chamber)
+            const rightAtriumGeom = new THREE.SphereGeometry(0.35, 32, 32);
+            rightAtriumGeom.scale(0.85, 0.75, 0.85);
+            const rightAtrium = new THREE.Mesh(rightAtriumGeom, atriumMat.clone());
+            rightAtrium.position.set(0.4, 0.45, 0);
+            rightAtrium.userData.structureName = 'Right Atrium';
+            group.add(rightAtrium);
+
+            // Aorta (main artery - curves upward and backward)
+            const aortaCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0, 0.6, 0),
+                new THREE.Vector3(-0.1, 0.9, -0.1),
+                new THREE.Vector3(-0.15, 1.2, -0.25),
+                new THREE.Vector3(-0.1, 1.4, -0.4)
+            ]);
+            const aortaGeom = new THREE.TubeGeometry(aortaCurve, 20, 0.12, 16, false);
+            const arterialMat = new THREE.MeshStandardMaterial({ 
+                color: 0xDC143C,
+                roughness: 0.5,
+                metalness: 0.2
+            });
+            const aorta = new THREE.Mesh(aortaGeom, arterialMat);
+            aorta.userData.structureName = 'Aorta';
+            group.add(aorta);
+
+            // Pulmonary Artery (goes to lungs)
+            const pulmonaryCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.2, 0.5, 0.1),
+                new THREE.Vector3(0.15, 0.8, 0.15),
+                new THREE.Vector3(0, 1.0, 0.2),
+                new THREE.Vector3(-0.15, 1.1, 0.25)
+            ]);
+            const pulmonaryGeom = new THREE.TubeGeometry(pulmonaryCurve, 20, 0.1, 16, false);
+            const pulmonaryMat = new THREE.MeshStandardMaterial({ 
+                color: 0xB22222,
+                roughness: 0.5,
+                metalness: 0.2
+            });
+            const pulmonary = new THREE.Mesh(pulmonaryGeom, pulmonaryMat);
+            pulmonary.userData.structureName = 'Pulmonary Artery';
+            group.add(pulmonary);
+
+            // Aortic arch branches
+            const branch1Geom = new THREE.CylinderGeometry(0.05, 0.05, 0.3, 12);
+            const branch1 = new THREE.Mesh(branch1Geom, arterialMat.clone());
+            branch1.position.set(-0.15, 1.3, -0.35);
+            branch1.rotation.z = 0.4;
+            branch1.rotation.x = 0.3;
+            group.add(branch1);
+
+            // Coronary arteries (on heart surface)
+            const coronaryGeom = new THREE.TorusGeometry(0.45, 0.03, 12, 32, Math.PI * 1.5);
+            const coronaryMat = new THREE.MeshStandardMaterial({ 
+                color: 0xFF6347,
+                roughness: 0.4,
+                metalness: 0.3
+            });
+            const coronary = new THREE.Mesh(coronaryGeom, coronaryMat);
+            coronary.rotation.x = Math.PI / 2;
+            coronary.position.set(0, 0.1, 0);
+            group.add(coronary);
+
+            // Apex of heart (pointed bottom)
+            const apexGeom = new THREE.ConeGeometry(0.25, 0.4, 32);
+            const apex = new THREE.Mesh(apexGeom, leftVentricleMat.clone());
+            apex.position.set(-0.1, -0.9, 0.05);
+            apex.rotation.z = 0.15;
+            group.add(apex);
+
+            return group;
+        }
+
+        function createLungs() {
+            const group = new THREE.Group();
+
+            // Right lung (has 3 lobes - larger than left)
+            const rightLungMat = new THREE.MeshStandardMaterial({ 
+                color: 0xFFB6C1,
+                roughness: 0.8,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.95
+            });
+
+            // Right upper lobe
+            const rightUpperGeom = new THREE.SphereGeometry(0.5, 32, 32);
+            rightUpperGeom.scale(0.7, 0.9, 0.55);
+            const rightUpper = new THREE.Mesh(rightUpperGeom, rightLungMat);
+            rightUpper.position.set(0.55, 0.5, 0);
+            rightUpper.userData.structureName = 'Alveoli';
+            group.add(rightUpper);
+
+            // Right middle lobe
+            const rightMiddleGeom = new THREE.SphereGeometry(0.35, 32, 32);
+            rightMiddleGeom.scale(0.8, 0.7, 0.6);
+            const rightMiddle = new THREE.Mesh(rightMiddleGeom, rightLungMat.clone());
+            rightMiddle.position.set(0.65, -0.05, 0.15);
+            group.add(rightMiddle);
+
+            // Right lower lobe
+            const rightLowerGeom = new THREE.SphereGeometry(0.55, 32, 32);
+            rightLowerGeom.scale(0.65, 1.1, 0.5);
+            const rightLower = new THREE.Mesh(rightLowerGeom, rightLungMat.clone());
+            rightLower.position.set(0.6, -0.7, 0);
+            group.add(rightLower);
+
+            // Left lung (has 2 lobes - cardiac notch for heart)
+            const leftLungMat = new THREE.MeshStandardMaterial({ 
+                color: 0xFFC0CB,
+                roughness: 0.8,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.95
+            });
+
+            // Left upper lobe
+            const leftUpperGeom = new THREE.SphereGeometry(0.48, 32, 32);
+            leftUpperGeom.scale(0.65, 0.95, 0.5);
+            const leftUpper = new THREE.Mesh(leftUpperGeom, leftLungMat);
+            leftUpper.position.set(-0.55, 0.45, 0);
+            leftUpper.userData.structureName = 'Pleura';
+            group.add(leftUpper);
+
+            // Left lower lobe (with cardiac notch)
+            const leftLowerGeom = new THREE.SphereGeometry(0.5, 32, 32);
+            leftLowerGeom.scale(0.6, 1.0, 0.45);
+            const leftLower = new THREE.Mesh(leftLowerGeom, leftLungMat.clone());
+            leftLower.position.set(-0.6, -0.5, 0);
+            group.add(leftLower);
+
+            // Cardiac notch (indentation for heart)
+            const notchGeom = new THREE.SphereGeometry(0.25, 16, 16);
+            const notchMat = new THREE.MeshBasicMaterial({ 
+                color: 0x0d1b2a,
+                transparent: true,
+                opacity: 0.8
+            });
+            const notch = new THREE.Mesh(notchGeom, notchMat);
+            notch.position.set(-0.35, -0.2, 0.3);
+            notch.scale.set(0.8, 1.2, 0.6);
+            group.add(notch);
+
+            // Trachea (windpipe with cartilage rings)
+            const tracheaMat = new THREE.MeshStandardMaterial({ 
+                color: 0xF4A460,
+                roughness: 0.7,
+                metalness: 0.1
+            });
+            const tracheaGeom = new THREE.CylinderGeometry(0.09, 0.1, 1.0, 20);
+            const trachea = new THREE.Mesh(tracheaGeom, tracheaMat);
+            trachea.position.set(0, 1.2, 0);
+            trachea.userData.structureName = 'Trachea';
+            group.add(trachea);
+
+            // Tracheal rings (cartilage)
+            for (let i = 0; i < 8; i++) {
+                const ringGeom = new THREE.TorusGeometry(0.11, 0.015, 8, 20, Math.PI * 1.8);
+                const ringMat = new THREE.MeshStandardMaterial({ color: 0xD2B48C });
+                const ring = new THREE.Mesh(ringGeom, ringMat);
+                ring.position.set(0, 1.65 - i * 0.12, 0);
+                ring.rotation.x = Math.PI / 2;
+                group.add(ring);
+            }
+
+            // Primary bronchi
+            const bronchiMat = new THREE.MeshStandardMaterial({ 
+                color: 0xE9967A,
+                roughness: 0.6,
+                metalness: 0.15
+            });
+
+            // Right main bronchus (shorter, wider, more vertical)
+            const rightBronchusGeom = new THREE.CylinderGeometry(0.07, 0.065, 0.5, 16);
+            const rightBronchus = new THREE.Mesh(rightBronchusGeom, bronchiMat);
+            rightBronchus.position.set(0.25, 0.6, 0.05);
+            rightBronchus.rotation.z = -0.5;
+            rightBronchus.userData.structureName = 'Bronchi';
+            group.add(rightBronchus);
+
+            // Left main bronchus (longer, narrower, more horizontal)
+            const leftBronchusGeom = new THREE.CylinderGeometry(0.06, 0.055, 0.6, 16);
+            const leftBronchus = new THREE.Mesh(leftBronchusGeom, bronchiMat.clone());
+            leftBronchus.position.set(-0.28, 0.55, 0.05);
+            leftBronchus.rotation.z = 0.6;
+            leftBronchus.userData.structureName = 'Bronchioles';
+            group.add(leftBronchus);
+
+            // Secondary bronchi (lobar bronchi)
+            const secondaryGeom = new THREE.CylinderGeometry(0.04, 0.035, 0.3, 12);
+            const secondary1 = new THREE.Mesh(secondaryGeom, bronchiMat.clone());
+            secondary1.position.set(0.5, 0.3, 0.1);
+            secondary1.rotation.z = -0.8;
+            group.add(secondary1);
+
+            const secondary2 = new THREE.Mesh(secondaryGeom, bronchiMat.clone());
+            secondary2.position.set(-0.5, 0.2, 0.1);
+            secondary2.rotation.z = 0.9;
+            group.add(secondary2);
+
+            // Diaphragm (dome-shaped muscle)
+            const diaphragmGeom = new THREE.SphereGeometry(1.1, 32, 32, 0, Math.PI * 2, 0, Math.PI * 0.5);
+            const diaphragmMat = new THREE.MeshStandardMaterial({ 
+                color: 0xCD5C5C,
+                roughness: 0.9,
+                metalness: 0.0,
+                transparent: true,
+                opacity: 0.7,
+                side: THREE.DoubleSide
+            });
+            const diaphragm = new THREE.Mesh(diaphragmGeom, diaphragmMat);
+            diaphragm.position.set(0, -1.3, 0);
+            diaphragm.rotation.x = Math.PI;
+            diaphragm.userData.structureName = 'Diaphragm';
+            group.add(diaphragm);
+
+            return group;
+        }
+
+        function createKidney() {
+            const group = new THREE.Group();
+
+            // Main kidney body (bean-shaped)
+            const kidneyBodyGeom = new THREE.SphereGeometry(0.7, 32, 32);
+            kidneyBodyGeom.scale(0.65, 1.0, 0.55);
+            const cortexMat = new THREE.MeshStandardMaterial({ 
+                color: 0x8B4513,
+                roughness: 0.85,
+                metalness: 0.05
+            });
+            const kidneyBody = new THREE.Mesh(kidneyBodyGeom, cortexMat);
+            kidneyBody.userData.structureName = 'Renal Cortex';
+            group.add(kidneyBody);
+
+            // Renal hilum (indentation where vessels enter)
+            const hilumGeom = new THREE.SphereGeometry(0.25, 16, 16);
+            hilumGeom.scale(1.2, 0.8, 0.6);
+            const hilumMat = new THREE.MeshBasicMaterial({ 
+                color: 0x2F1F0F,
+                transparent: true,
+                opacity: 0.9
+            });
+            const hilum = new THREE.Mesh(hilumGeom, hilumMat);
+            hilum.position.set(0.5, 0, 0);
+            group.add(hilum);
+
+            // Renal medulla (inner tissue - pyramids)
+            const medullaMat = new THREE.MeshStandardMaterial({ 
+                color: 0xA0522D,
+                roughness: 0.8,
+                metalness: 0.05,
+                transparent: true,
+                opacity: 0.85
+            });
+
+            // Renal pyramids (cone-shaped structures)
+            for (let i = 0; i < 5; i++) {
+                const pyramidGeom = new THREE.ConeGeometry(0.12, 0.25, 8);
+                const pyramid = new THREE.Mesh(pyramidGeom, medullaMat.clone());
+                const angle = (i / 5) * Math.PI - Math.PI / 2;
+                pyramid.position.set(
+                    Math.cos(angle) * 0.25,
+                    Math.sin(angle) * 0.35,
+                    0
+                );
+                pyramid.rotation.z = angle - Math.PI / 2;
+                pyramid.userData.structureName = 'Renal Medulla';
+                group.add(pyramid);
+            }
+
+            // Renal pelvis (funnel collecting urine)
+            const pelvisGeom = new THREE.ConeGeometry(0.18, 0.35, 16);
+            const pelvisMat = new THREE.MeshStandardMaterial({ 
+                color: 0xDAA520,
+                roughness: 0.7,
+                metalness: 0.1,
+                transparent: true,
+                opacity: 0.9
+            });
+            const pelvis = new THREE.Mesh(pelvisGeom, pelvisMat);
+            pelvis.position.set(0.45, 0, 0);
+            pelvis.rotation.z = -Math.PI / 2;
+            pelvis.userData.structureName = 'Renal Pelvis';
+            group.add(pelvis);
+
+            // Calyces (cup-like structures collecting urine from pyramids)
+            for (let i = 0; i < 5; i++) {
+                const calyxGeom = new THREE.CylinderGeometry(0.04, 0.06, 0.12, 12);
+                const calyx = new THREE.Mesh(calyxGeom, pelvisMat.clone());
+                const angle = (i / 5) * Math.PI - Math.PI / 2;
+                calyx.position.set(
+                    Math.cos(angle) * 0.3 + 0.1,
+                    Math.sin(angle) * 0.35,
+                    0
+                );
+                calyx.rotation.z = angle;
+                group.add(calyx);
+            }
+
+            // Ureter (tube to bladder)
+            const ureterCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.6, -0.05, 0),
+                new THREE.Vector3(0.75, -0.3, 0),
+                new THREE.Vector3(0.8, -0.7, 0.05),
+                new THREE.Vector3(0.75, -1.1, 0.1)
+            ]);
+            const ureterGeom = new THREE.TubeGeometry(ureterCurve, 20, 0.04, 12, false);
+            const ureterMat = new THREE.MeshStandardMaterial({ 
+                color: 0xF5DEB3,
+                roughness: 0.8,
+                metalness: 0.05
+            });
+            const ureter = new THREE.Mesh(ureterGeom, ureterMat);
+            ureter.userData.structureName = 'Ureter';
+            group.add(ureter);
+
+            // Renal artery (red - brings blood to kidney)
+            const arteryCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.9, 0.15, 0),
+                new THREE.Vector3(0.7, 0.13, 0),
+                new THREE.Vector3(0.5, 0.08, 0.05)
+            ]);
+            const arteryGeom = new THREE.TubeGeometry(arteryCurve, 16, 0.045, 12, false);
+            const arteryMat = new THREE.MeshStandardMaterial({ 
+                color: 0xDC143C,
+                roughness: 0.5,
+                metalness: 0.2
+            });
+            const artery = new THREE.Mesh(arteryGeom, arteryMat);
+            artery.userData.structureName = 'Renal Artery';
+            group.add(artery);
+
+            // Renal vein (blue - takes blood away)
+            const veinCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(0.5, -0.08, -0.05),
+                new THREE.Vector3(0.7, -0.1, -0.03),
+                new THREE.Vector3(0.9, -0.12, 0)
+            ]);
+            const veinGeom = new THREE.TubeGeometry(veinCurve, 16, 0.05, 12, false);
+            const veinMat = new THREE.MeshStandardMaterial({ 
+                color: 0x4169E1,
+                roughness: 0.5,
+                metalness: 0.2
+            });
+            const vein = new THREE.Mesh(veinGeom, veinMat);
+            group.add(vein);
+
+            // Nephrons (microscopic filtering units - represented symbolically)
+            const nephronGeom = new THREE.TorusKnotGeometry(0.08, 0.025, 32, 8, 2, 3);
+            const nephronMat = new THREE.MeshStandardMaterial({ 
+                color: 0xCD853F,
+                roughness: 0.7,
+                metalness: 0.1,
+                transparent: true,
+                opacity: 0.75
+            });
+            const nephron = new THREE.Mesh(nephronGeom, nephronMat);
+            nephron.position.set(-0.15, 0.25, 0.15);
+            nephron.scale.set(0.8, 0.8, 0.8);
+            nephron.userData.structureName = 'Nephrons';
+            group.add(nephron);
+
+            // Renal capsule (outer protective layer)
+            const capsuleGeom = new THREE.SphereGeometry(0.72, 32, 32);
+            capsuleGeom.scale(0.65, 1.0, 0.55);
+            const capsuleMat = new THREE.MeshStandardMaterial({ 
+                color: 0xD2691E,
+                roughness: 0.9,
+                metalness: 0.0,
+                transparent: true,
+                opacity: 0.2,
+                side: THREE.DoubleSide
+            });
+            const capsule = new THREE.Mesh(capsuleGeom, capsuleMat);
+            group.add(capsule);
+
+            return group;
+        }
+
+        function createBrain() {
+            const group = new THREE.Group();
+
+            // Define lobe colors matching anatomical diagram
+            const frontalColor = 0xE89CB5; // Pink
+            const parietalColor = 0xE8D85C; // Yellow
+            const temporalColor = 0x7FB87F; // Green
+            const occipitalColor = 0x9B8FB8; // Purple
+            const cerebellumColor = 0xB8B8B8; // Gray
+
+            // Base cerebrum shape (larger main structure) - parietal lobe base
+            const cerebrumMat = new THREE.MeshStandardMaterial({ 
+                color: parietalColor,
+                roughness: 0.9,
+                metalness: 0.0
+            });
+
+            const cerebrumGeom = new THREE.SphereGeometry(0.95, 48, 48);
+            cerebrumGeom.scale(1.25, 0.9, 1.1);
+            const cerebrum = new THREE.Mesh(cerebrumGeom, cerebrumMat);
+            cerebrum.position.set(0, 0.3, 0);
+            cerebrum.userData.structureName = 'Cerebrum';
+            group.add(cerebrum);
+
+            // Deep longitudinal fissure (separates hemispheres)
+            const fissureGeom = new THREE.BoxGeometry(0.12, 1.2, 1.7);
+            const fissureMat = new THREE.MeshStandardMaterial({ 
+                color: 0x3A2A2F,
+                roughness: 1.0,
+                metalness: 0.0
+            });
+            const fissure = new THREE.Mesh(fissureGeom, fissureMat);
+            fissure.position.set(0, 0.35, 0);
+            group.add(fissure);
+
+            // FRONTAL LOBE (Pink) - front of brain
+            const frontalMat = new THREE.MeshStandardMaterial({ 
+                color: frontalColor,
+                roughness: 0.9,
+                metalness: 0.0
+            });
+
+            const frontalLeftGeom = new THREE.SphereGeometry(0.7, 32, 32);
+            frontalLeftGeom.scale(0.85, 0.9, 0.8);
+            const frontalLeft = new THREE.Mesh(frontalLeftGeom, frontalMat);
+            frontalLeft.position.set(-0.38, 0.35, 0.75);
+            frontalLeft.userData.structureName = 'Frontal Lobe';
+            group.add(frontalLeft);
+
+            const frontalRight = new THREE.Mesh(frontalLeftGeom, frontalMat.clone());
+            frontalRight.position.set(0.38, 0.35, 0.75);
+            group.add(frontalRight);
+
+            // PARIETAL LOBE (Yellow) - top/middle of brain
+            const parietalMat = new THREE.MeshStandardMaterial({ 
+                color: parietalColor,
+                roughness: 0.9,
+                metalness: 0.0
+            });
+
+            const parietalLeftGeom = new THREE.SphereGeometry(0.65, 32, 32);
+            parietalLeftGeom.scale(0.8, 0.85, 0.9);
+            const parietalLeft = new THREE.Mesh(parietalLeftGeom, parietalMat);
+            parietalLeft.position.set(-0.35, 0.55, 0.1);
+            group.add(parietalLeft);
+
+            const parietalRight = new THREE.Mesh(parietalLeftGeom, parietalMat.clone());
+            parietalRight.position.set(0.35, 0.55, 0.1);
+            group.add(parietalRight);
+
+            // TEMPORAL LOBE (Green) - sides of brain
+            const temporalMat = new THREE.MeshStandardMaterial({ 
+                color: temporalColor,
+                roughness: 0.9,
+                metalness: 0.0
+            });
+
+            const temporalLeftGeom = new THREE.SphereGeometry(0.6, 32, 32);
+            temporalLeftGeom.scale(0.75, 0.95, 0.85);
+            const temporalLeft = new THREE.Mesh(temporalLeftGeom, temporalMat);
+            temporalLeft.position.set(-0.85, -0.1, 0.2);
+            temporalLeft.userData.structureName = 'Temporal Lobe';
+            group.add(temporalLeft);
+
+            const temporalRight = new THREE.Mesh(temporalLeftGeom, temporalMat.clone());
+            temporalRight.position.set(0.85, -0.1, 0.2);
+            group.add(temporalRight);
+
+            // OCCIPITAL LOBE (Purple) - back of brain
+            const occipitalMat = new THREE.MeshStandardMaterial({ 
+                color: occipitalColor,
+                roughness: 0.9,
+                metalness: 0.0
+            });
+
+            const occipitalGeom = new THREE.SphereGeometry(0.6, 32, 32);
+            occipitalGeom.scale(1.0, 0.85, 0.7);
+            const occipital = new THREE.Mesh(occipitalGeom, occipitalMat);
+            occipital.position.set(0, 0.25, -0.85);
+            occipital.userData.structureName = 'Occipital Lobe';
+            group.add(occipital);
+
+            // Create realistic gyri (brain folds) with colored lobes
+            function createGyri() {
+                // Frontal lobe gyri (Pink)
+                for (let i = 0; i < 6; i++) {
+                    const gyrusGeom = new THREE.TorusGeometry(
+                        0.18 + Math.random() * 0.12, 
+                        0.035 + Math.random() * 0.015, 
+                        8, 
+                        18, 
+                        Math.PI * 1.4
+                    );
+                    const gyrus = new THREE.Mesh(gyrusGeom, frontalMat.clone());
+                    gyrus.position.set(
+                        (Math.random() - 0.5) * 1.5,
+                        0.35 + Math.random() * 0.25,
+                        0.65 + Math.random() * 0.35
+                    );
+                    gyrus.rotation.set(
+                        Math.random() * 0.6,
+                        Math.random() * Math.PI,
+                        Math.random() * 0.4
+                    );
+                    group.add(gyrus);
+                }
+
+                // Parietal lobe gyri (Yellow) - top
+                for (let i = 0; i < 7; i++) {
+                    const gyrusGeom = new THREE.TorusGeometry(
+                        0.16 + Math.random() * 0.11, 
+                        0.03 + Math.random() * 0.015, 
+                        8, 
+                        18, 
+                        Math.PI * 1.3
+                    );
+                    const gyrus = new THREE.Mesh(gyrusGeom, parietalMat.clone());
+                    gyrus.position.set(
+                        (Math.random() - 0.5) * 1.4,
+                        0.55 + Math.random() * 0.25,
+                        -0.1 + Math.random() * 0.5
+                    );
+                    gyrus.rotation.set(
+                        Math.random() * 0.5,
+                        Math.random() * Math.PI,
+                        Math.random() * 0.4
+                    );
+                    group.add(gyrus);
+                }
+
+                // Temporal lobe gyri (Green) - sides
+                for (let side of [-1, 1]) {
+                    for (let i = 0; i < 5; i++) {
+                        const gyrusGeom = new THREE.TorusGeometry(
+                            0.14 + Math.random() * 0.09, 
+                            0.028 + Math.random() * 0.012, 
+                            8, 
+                            16, 
+                            Math.PI * 1.2
+                        );
+                        const gyrus = new THREE.Mesh(gyrusGeom, temporalMat.clone());
+                        gyrus.position.set(
+                            side * (0.85 + Math.random() * 0.25),
+                            -0.1 + Math.random() * 0.35,
+                            0.15 + Math.random() * 0.3
+                        );
+                        gyrus.rotation.set(
+                            Math.random() * 0.5,
+                            side * Math.PI / 2 + Math.random() * 0.4,
+                            side * 0.3
+                        );
+                        group.add(gyrus);
+                    }
+                }
+
+                // Occipital lobe gyri (Purple) - back
+                for (let i = 0; i < 6; i++) {
+                    const gyrusGeom = new THREE.TorusGeometry(
+                        0.15 + Math.random() * 0.1, 
+                        0.032 + Math.random() * 0.014, 
+                        8, 
+                        16, 
+                        Math.PI * 1.25
+                    );
+                    const gyrus = new THREE.Mesh(gyrusGeom, occipitalMat.clone());
+                    gyrus.position.set(
+                        (Math.random() - 0.5) * 1.2,
+                        0.2 + Math.random() * 0.35,
+                        -0.8 + Math.random() * 0.3
+                    );
+                    gyrus.rotation.set(
+                        Math.random() * 0.5,
+                        Math.random() * Math.PI,
+                        Math.random() * 0.4
+                    );
+                    group.add(gyrus);
+                }
+            }
+            createGyri();
+
+            // Sulci (grooves between gyri) - darker lines
+            const sulcusMat = new THREE.MeshStandardMaterial({ 
+                color: 0x2A2A2A,
+                roughness: 1.0,
+                metalness: 0.0
+            });
+
+            // Major sulci - dark grooves
+            for (let i = 0; i < 12; i++) {
+                const sulcusGeom = new THREE.TorusGeometry(
+                    0.18 + Math.random() * 0.13,
+                    0.012 + Math.random() * 0.008,
+                    6,
+                    14,
+                    Math.PI * (0.7 + Math.random() * 0.5)
+                );
+                const sulcus = new THREE.Mesh(sulcusGeom, sulcusMat);
+                const theta = Math.random() * Math.PI * 2;
+                const phi = Math.random() * Math.PI * 0.65;
+                sulcus.position.set(
+                    Math.sin(phi) * Math.cos(theta) * 1.05,
+                    Math.cos(phi) * 0.8 + 0.25,
+                    Math.sin(phi) * Math.sin(theta) * 1.0
+                );
+                sulcus.rotation.set(
+                    Math.random() * Math.PI,
+                    Math.random() * Math.PI * 2,
+                    Math.random() * Math.PI
+                );
+                group.add(sulcus);
+            }
+
+            // CEREBELLUM (Gray) - smaller, wrinkled structure at bottom-back
+            const cerebellumMat = new THREE.MeshStandardMaterial({ 
+                color: cerebellumColor,
+                roughness: 0.92,
+                metalness: 0.0
+            });
+
+            // Cerebellum base
+            const cerebellumGeom = new THREE.SphereGeometry(0.5, 32, 32);
+            cerebellumGeom.scale(1.1, 0.65, 0.9);
+            const cerebellum = new THREE.Mesh(cerebellumGeom, cerebellumMat);
+            cerebellum.position.set(0, -0.6, -0.55);
+            cerebellum.userData.structureName = 'Cerebellum';
+            group.add(cerebellum);
+
+            // Cerebellar folia (tight horizontal grooves)
+            for (let i = 0; i < 12; i++) {
+                const foliaGeom = new THREE.TorusGeometry(
+                    0.35 + i * 0.03,
+                    0.015,
+                    6,
+                    20,
+                    Math.PI * 1.8
+                );
+                const folia = new THREE.Mesh(foliaGeom, cerebellumMat.clone());
+                folia.position.set(0, -0.6 + (i - 6) * 0.04, -0.5);
+                folia.rotation.x = Math.PI / 2;
+                folia.rotation.z = Math.PI;
+                group.add(folia);
+            }
+
+            // Brain stem (connects to spinal cord) - darker gray
+            const stemMat = new THREE.MeshStandardMaterial({ 
+                color: 0x888888,
+                roughness: 0.88,
+                metalness: 0.0
+            });
+
+            const brainStemGeom = new THREE.CylinderGeometry(0.2, 0.24, 0.7, 24);
+            const brainStem = new THREE.Mesh(brainStemGeom, stemMat);
+            brainStem.position.set(0, -1.0, -0.35);
+            brainStem.rotation.x = 0.25;
+            brainStem.userData.structureName = 'Brain Stem';
+            group.add(brainStem);
+
+            return group;
+        }
+
+        function createSyringe() {
+            const group = new THREE.Group();
+
+            // Barrel (transparent cylinder with realistic glass appearance)
+            const barrelGeom = new THREE.CylinderGeometry(0.16, 0.16, 2.2, 32);
+            const barrelMat = new THREE.MeshPhongMaterial({ 
+                color: 0xFFFFFF,
+                transparent: true,
+                opacity: 0.3,
+                shininess: 100,
+                specular: 0x888888
+            });
+            const barrel = new THREE.Mesh(barrelGeom, barrelMat);
+            barrel.userData.structureName = 'Barrel';
+            group.add(barrel);
+
+            // Barrel flange (top rim)
+            const flangeGeom = new THREE.CylinderGeometry(0.22, 0.18, 0.08, 32);
+            const flangeMat = new THREE.MeshStandardMaterial({ 
+                color: 0xEEEEEE,
+                roughness: 0.3,
+                metalness: 0.05
+            });
+            const flange = new THREE.Mesh(flangeGeom, flangeMat);
+            flange.position.set(0, 1.14, 0);
+            group.add(flange);
+
+            // Finger grips (wings on flange)
+            const gripGeom = new THREE.BoxGeometry(0.5, 0.06, 0.12);
+            const gripMat = new THREE.MeshStandardMaterial({ 
+                color: 0xDDDDDD,
+                roughness: 0.4
+            });
+            const grip1 = new THREE.Mesh(gripGeom, gripMat);
+            grip1.position.set(0, 1.14, 0);
+            group.add(grip1);
+
+            const grip2 = new THREE.Mesh(gripGeom, gripMat.clone());
+            grip2.position.set(0, 1.14, 0);
+            grip2.rotation.y = Math.PI / 2;
+            group.add(grip2);
+
+            // Graduation marks (measurement lines)
+            const markMat = new THREE.MeshStandardMaterial({ color: 0x000000 });
+            for (let i = 0; i <= 10; i++) {
+                const y = 0.9 - i * 0.2;
+                const markGeom = new THREE.BoxGeometry(0.19, 0.015, 0.005);
+                const mark = new THREE.Mesh(markGeom, markMat.clone());
+                mark.position.set(0, y, 0.165);
+                mark.userData.structureName = 'Graduation Marks';
+                group.add(mark);
+                
+                // Volume numbers
+                if (i % 2 === 0) {
+                    const numberGeom = new THREE.BoxGeometry(0.08, 0.06, 0.005);
+                    const number = new THREE.Mesh(numberGeom, markMat.clone());
+                    number.position.set(0.12, y, 0.165);
+                    group.add(number);
+                }
+            }
+
+            // Plunger rod (the push rod)
+            const plungerRodGeom = new THREE.CylinderGeometry(0.025, 0.025, 1.5, 16);
+            const plungerRodMat = new THREE.MeshStandardMaterial({ 
+                color: 0x333333,
+                roughness: 0.6,
+                metalness: 0.3
+            });
+            const plungerRod = new THREE.Mesh(plungerRodGeom, plungerRodMat);
+            plungerRod.position.set(0, 1.0, 0);
+            group.add(plungerRod);
+
+            // Rubber plunger tip (creates seal)
+            const plungerTipGeom = new THREE.CylinderGeometry(0.155, 0.145, 0.15, 32);
+            const plungerTipMat = new THREE.MeshStandardMaterial({ 
+                color: 0x2C2C2C,
+                roughness: 0.95,
+                metalness: 0.0
+            });
+            const plungerTip = new THREE.Mesh(plungerTipGeom, plungerTipMat);
+            plungerTip.position.set(0, 0.25, 0);
+            plungerTip.userData.structureName = 'Plunger';
+            group.add(plungerTip);
+
+            // Plunger handle (thumb rest)
+            const handleGeom = new THREE.CylinderGeometry(0.28, 0.32, 0.12, 32);
+            const handleMat = new THREE.MeshStandardMaterial({ 
+                color: 0x3A5FCD,
+                roughness: 0.5,
+                metalness: 0.1
+            });
+            const handle = new THREE.Mesh(handleGeom, handleMat);
+            handle.position.set(0, 1.75, 0);
+            group.add(handle);
+
+            // Luer lock tip (connection point for needle)
+            const luerGeom = new THREE.CylinderGeometry(0.08, 0.12, 0.18, 20);
+            const luerMat = new THREE.MeshStandardMaterial({ 
+                color: 0xEEEEEE,
+                roughness: 0.3,
+                metalness: 0.05
+            });
+            const luer = new THREE.Mesh(luerGeom, luerMat);
+            luer.position.set(0, -1.19, 0);
+            group.add(luer);
+
+            // Needle hub (colored safety cap)
+            const hubGeom = new THREE.CylinderGeometry(0.085, 0.065, 0.3, 20);
+            const hubMat = new THREE.MeshStandardMaterial({ 
+                color: 0xFF6B35,
+                roughness: 0.4,
+                metalness: 0.2
+            });
+            const hub = new THREE.Mesh(hubGeom, hubMat);
+            hub.position.set(0, -1.4, 0);
+            hub.userData.structureName = 'Needle Hub';
+            group.add(hub);
+
+            // Hub color code ring (indicates gauge)
+            const ringGeom = new THREE.TorusGeometry(0.08, 0.015, 10, 20);
+            const ring = new THREE.Mesh(ringGeom, hubMat.clone());
+            ring.position.set(0, -1.3, 0);
+            ring.rotation.x = Math.PI / 2;
+            group.add(ring);
+
+            // Needle shaft (stainless steel)
+            const needleGeom = new THREE.CylinderGeometry(0.015, 0.012, 1.2, 16);
+            const needleMat = new THREE.MeshStandardMaterial({ 
+                color: 0xC0C0C0,
+                roughness: 0.2,
+                metalness: 0.9
+            });
+            const needle = new THREE.Mesh(needleGeom, needleMat);
+            needle.position.set(0, -2.15, 0);
+            needle.userData.structureName = 'Needle Shaft';
+            group.add(needle);
+
+            // Bevel (angled tip of needle)
+            const bevelGeom = new THREE.ConeGeometry(0.015, 0.08, 8);
+            const bevelMat = new THREE.MeshStandardMaterial({ 
+                color: 0xA9A9A9,
+                roughness: 0.15,
+                metalness: 0.95
+            });
+            const bevel = new THREE.Mesh(bevelGeom, bevelMat);
+            bevel.position.set(0, -2.78, 0);
+            bevel.rotation.z = Math.PI * 0.15; // Angled bevel
+            bevel.userData.structureName = 'Bevel';
+            group.add(bevel);
+
+            // Medication inside (slightly colored liquid)
+            const medicationGeom = new THREE.CylinderGeometry(0.148, 0.148, 1.5, 32);
+            const medicationMat = new THREE.MeshPhongMaterial({ 
+                color: 0x87CEEB,
+                transparent: true,
+                opacity: 0.4,
+                shininess: 80
+            });
+            const medication = new THREE.Mesh(medicationGeom, medicationMat);
+            medication.position.set(0, -0.1, 0);
+            group.add(medication);
+
+            // Air bubbles (small spheres)
+            for (let i = 0; i < 3; i++) {
+                const bubbleGeom = new THREE.SphereGeometry(0.02 + Math.random() * 0.02, 8, 8);
+                const bubbleMat = new THREE.MeshPhongMaterial({ 
+                    color: 0xFFFFFF,
+                    transparent: true,
+                    opacity: 0.5,
+                    shininess: 100
+                });
+                const bubble = new THREE.Mesh(bubbleGeom, bubbleMat);
+                bubble.position.set(
+                    (Math.random() - 0.5) * 0.1,
+                    0.5 + Math.random() * 0.4,
+                    (Math.random() - 0.5) * 0.1
+                );
+                group.add(bubble);
+            }
+
+            // Rotate syringe to angled position
+            group.rotation.z = Math.PI / 6;
+            group.rotation.x = Math.PI / 12;
+
+            return group;
+        }
+
+        function loadModel(modelId) {
+            // Remove existing model
+            if (organMesh) {
+                scene.remove(organMesh);
+            }
+
+            // Check if STL model
+            if (modelConfig[modelId] && modelConfig[modelId].type === 'stl') {
+                loadSTLModel(modelId, (model) => {
+                    if (model) {
+                        organMesh = model;
+                        scene.add(organMesh);
+                        finalizeModelLoad(modelId);
+                    } else {
+                        // Fallback to procedural
+                        organMesh = createOrganGeometry(modelId);
+                        if (organMesh) scene.add(organMesh);
+                        finalizeModelLoad(modelId);
+                    }
+                });
+            }
+            // Check if external GLTF model
+            else if (modelConfig[modelId] && modelConfig[modelId].type === 'external') {
+                loadExternalModel(modelId, (model) => {
+                    if (model) {
+                        organMesh = model;
+                        scene.add(organMesh);
+                        finalizeModelLoad(modelId);
+                    } else {
+                        // Fallback to procedural
+                        organMesh = createOrganGeometry(modelId);
+                        if (organMesh) scene.add(organMesh);
+                        finalizeModelLoad(modelId);
+                    }
+                });
+            } else {
+                // Create procedural model
+                organMesh = createOrganGeometry(modelId);
+                if (organMesh) scene.add(organMesh);
+                finalizeModelLoad(modelId);
+            }
+        }
+
+        function finalizeModelLoad(modelId) {
+            // Reset rotations
+            targetRotationX = 0;
+            targetRotationY = 0;
+            rotationX = 0;
+            rotationY = 0;
+
+            // Update current model ID
+            currentModelId = modelId;
+
+            // Update info panel
+            const modelData = modelsData.find(m => m.id === modelId);
+            if (modelData) {
+                document.getElementById('infoTitle').textContent = modelData.name;
+                document.getElementById('infoDescription').textContent = modelData.description;
+                document.getElementById('infoClinical').textContent = modelData.clinicalRelevance;
+                
+                const structuresGrid = document.getElementById('structuresGrid');
+                structuresGrid.innerHTML = modelData.keyStructures.map(s => 
+                    `<div class="structure-item" onclick="onStructureClick('${s}')">${s}</div>`
+                ).join('');
+            }
+
+            // Hide any open tooltip
+            hideTooltip();
+
+            // Show interaction hint
+            showInteractionHint();
+
+            // Update active button
+            document.querySelectorAll('.model-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.model === modelId);
+            });
+
+            // Hide loading
+            document.getElementById('loadingOverlay').classList.add('hidden');
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (organMesh) {
+                if (isAutoRotating) {
+                    organMesh.rotation.y += 0.005;
+                } else {
+                    // Smooth rotation interpolation
+                    rotationX += (targetRotationX - rotationX) * 0.1;
+                    rotationY += (targetRotationY - rotationY) * 0.1;
+                    organMesh.rotation.x = rotationX;
+                    organMesh.rotation.y = rotationY;
+                }
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Detect mobile device
+        function isMobileDevice() {
+            return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) 
+                || window.innerWidth <= 768;
+        }
+
+        async function init() {
+            // Mobile-specific initialization
+            if (isMobileDevice()) {
+                // Hide info panel by default on mobile
+                document.getElementById('infoPanel').classList.add('hidden');
+                // Show toggle button on mobile
+                document.getElementById('toggleInfo').classList.add('visible');
+            }
+
+            // Handle window resize for mobile/desktop switching
+            window.addEventListener('resize', () => {
+                if (isMobileDevice()) {
+                    document.getElementById('toggleInfo').classList.add('visible');
+                } else {
+                    document.getElementById('toggleInfo').classList.remove('visible');
+                    document.getElementById('infoPanel').classList.remove('hidden');
+                }
+            });
+
+            // Load models data
+            try {
+                const response = await fetch('/api/models');
+                modelsData = await response.json();
+
+                // Populate model selector
+                const selector = document.getElementById('modelSelector');
+                selector.innerHTML = modelsData.map(model => 
+                    `<button class="model-btn" data-model="${model.id}">
+                        <span class="emoji">${organEmojis[model.id] || '🔬'}</span>
+                        ${model.name}
+                    </button>`
+                ).join('');
+
+                // Add click handlers
+                document.querySelectorAll('.model-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        document.getElementById('loadingOverlay').classList.remove('hidden');
+                        setTimeout(() => loadModel(btn.dataset.model), 100);
+                    });
+                });
+
+                // Check URL params for initial model
+                const urlParams = new URLSearchParams(window.location.search);
+                const initialModel = urlParams.get('model') || 'heart';
+
+                // Initialize scene and load first model
+                initScene();
+                loadModel(initialModel);
+
+            } catch (error) {
+                console.error('Failed to initialize:', error);
+                document.getElementById('loadingOverlay').innerHTML = `
+                    <p style="color: white;">Failed to load. Please refresh the page.</p>
+                `;
+            }
+        }
+
+        // Handle structure click from info panel
+        function onStructureClick(structureName) {
+            if (!structureInfo[currentModelId] || !structureInfo[currentModelId][structureName]) {
+                return;
+            }
+
+            // Show tooltip at center of screen
+            const centerX = window.innerWidth / 2;
+            const centerY = window.innerHeight / 2;
+            showTooltip(structureName, centerX - 150, centerY - 100);
+            
+            // Highlight the structure
+            highlightStructure(structureName);
+            
+            // Stop auto rotation to focus on the structure
+            isAutoRotating = false;
+            document.getElementById('autoRotate').classList.remove('active');
+        }
+
+        // Show interaction hint
+        function showInteractionHint() {
+            // Remove any existing hint
+            const existingHint = document.querySelector('.interaction-hint');
+            if (existingHint) {
+                existingHint.remove();
+            }
+
+            // Create new hint
+            const hint = document.createElement('div');
+            hint.className = 'interaction-hint';
+            hint.textContent = '👆 Click on structures to learn more!';
+            document.body.appendChild(hint);
+
+            // Remove after animation
+            setTimeout(() => {
+                if (hint.parentNode) {
+                    hint.remove();
+                }
+            }, 3000);
+        }
+
+        // Start
+        init();
+    </script>
+</body>
+</html>
+
+
